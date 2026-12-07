@@ -276,7 +276,7 @@ addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProje
 // ===== 動畫 =====
 let t0=performance.now()/1000,last=t0,fwT=0,wishT=0,puffT=0,smT=0,flame=1,party=0,nb=2,blink=0,scrT=0,crowdE=0;
 // ===== 背景音樂：自動循環播放；瀏覽器若擋下自動播放，碰一下畫面（點、拖曳、按鍵）就開始 =====
-let au,ac,on=false,busy=false,raw=null;
+let au,ac,on=false,raw=null;
 // 節奏分析：低頻能量偵測重拍 → 鎖相節拍時鐘（連續的拍子相位 bph），所有舞步都是相位的平滑函數
 let an=null,fd,bi=[1,4,40],avg=0,pb=0,lastOn=-9,pls=0,dj=0,db=0,bp=.469,bph=0,pcor=0;
 function tap(c,node){an=c.createAnalyser();an.fftSize=1024;an.smoothingTimeConstant=.4;fd=new Uint8Array(an.frequencyBinCount);node.connect(an);an.connect(c.destination);const h=c.sampleRate/1024;bi=[Math.max(1,Math.round(30/h)),Math.max(2,Math.round(150/h)),Math.round(2000/h)]}
@@ -297,12 +297,14 @@ async function decodeFallback(){// <audio> 無法播放時改用 Web Audio 解�
 au=null;try{if(ac)ac.close()}catch(e){}
 ac=new AudioContext({sampleRate:22050});const gn=ac.createGain();gn.gain.value=.7;tap(ac,gn);
 const s=ac.createBufferSource();s.buffer=await ac.decodeAudioData(raw.buffer.slice(0));s.loop=true;s.connect(gn);s.start()}
-async function play(){
-if(busy)return;busy=true;
-try{if(!au&&!ac)audioInit();
-if(ac&&ac.state!=='running')await ac.resume().catch(()=>{});
-if(au&&au.paused){try{await au.play()}catch(e){if(e.name!=='NotAllowedError')await decodeFallback().catch(e2=>console.warn('music',e2))}}
-on=(!au||!au.paused)&&(!ac||ac.state==='running')}finally{busy=false}}
+// 注意：play() 必須在點擊事件中「同步」呼叫 au.play()（中間不能有 await），否則 Safari／手機會拒絕播放
+let fbk=false;
+const upd=()=>{on=(!au||!au.paused)&&(!ac||ac.state==='running')};
+function play(){
+if(!au&&!ac)audioInit();
+if(ac&&ac.state!=='running')ac.resume().then(upd,()=>{});
+if(au&&au.paused){const r=au.play();if(r&&r.then)r.then(upd,e=>{if(e&&e.name!=='NotAllowedError'&&!fbk){fbk=true;decodeFallback().then(upd,e2=>console.warn('music',e2))}})}
+upd()}
 play();
 // 全螢幕：瀏覽器規定要先有使用者操作，所以第一次碰畫面時同時進入全螢幕並開始音樂
 let fsDone=false;
